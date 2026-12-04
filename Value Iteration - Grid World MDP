@@ -1,0 +1,100 @@
+ROWS, COLS = 4, 4
+GOAL = (0, 3)
+PIT = (1, 3)
+WALL = (1, 1)
+REWARD_STEP = -0.04
+REWARD_GOAL = 1.0
+REWARD_PIT = -1.0
+GAMMA = 0.9
+THETA = 1e-4
+ACTIONS = ["UP", "DOWN", "LEFT", "RIGHT"]
+
+ACTION_DELTA = {
+    "UP": (-1, 0), "DOWN": (1, 0),
+    "LEFT": (0, -1), "RIGHT": (0, 1),
+}
+
+# Stochastic transition: 0.8 intended, 0.1 to each perpendicular
+PERPENDICULAR = {
+    "UP": ["LEFT", "RIGHT"], "DOWN": ["LEFT", "RIGHT"],
+    "LEFT": ["UP", "DOWN"], "RIGHT": ["UP", "DOWN"],
+}
+
+def in_bounds(r, c):
+    return 0 <= r < ROWS and 0 <= c < COLS and (r, c) != WALL
+
+def next_state(state, action):
+    dr, dc = ACTION_DELTA[action]
+    r, c = state[0] + dr, state[1] + dc
+    if in_bounds(r, c):
+        return (r, c)
+    return state  # bump into wall/edge -> stay in place
+
+def reward(state):
+    if state == GOAL:
+        return REWARD_GOAL
+    if state == PIT:
+        return REWARD_PIT
+    return REWARD_STEP
+
+def is_terminal(state):
+    return state == GOAL or state == PIT
+
+def expected_value(state, action, V):
+    total = 0.0
+    intended_prob = 0.8
+    perpendicular_prob = 0.1
+    for a, p in [(action, intended_prob)] + [(pa, perpendicular_prob) for pa in PERPENDICULAR[action]]:
+        ns = next_state(state, a)
+        total += p * V[ns]
+    return total
+
+def value_iteration():
+    V = {(r, c): 0.0 for r in range(ROWS) for c in range(COLS)}
+    iteration = 0
+    while True:
+        iteration += 1
+        delta = 0.0
+        new_V = dict(V)
+        for r in range(ROWS):
+            for c in range(COLS):
+                s = (r, c)
+                if s == WALL or is_terminal(s):
+                    new_V[s] = reward(s)
+                    continue
+                # Bellman optimality: V(s) <- R(s) + gamma * max_a sum_s' P(s'|s,a) V(s')
+                best = max(expected_value(s, a, V) for a in ACTIONS)
+                new_V[s] = reward(s) + GAMMA * best
+                delta = max(delta, abs(new_V[s] - V[s]))
+        V = new_V
+        if delta < THETA:
+            break
+    return V, iteration
+
+def extract_policy(V):
+    policy = {}
+    for r in range(ROWS):
+        for c in range(COLS):
+            s = (r, c)
+            if s == WALL:
+                policy[s] = "WALL"
+            elif is_terminal(s):
+                policy[s] = "TERM"
+            else:
+                policy[s] = max(ACTIONS, key=lambda a: expected_value(s, a, V))
+    return policy
+
+V, iterations = value_iteration()
+policy = extract_policy(V)
+
+print("=" * 65)
+print("VALUE ITERATION - GRID WORLD (MDP)")
+print("=" * 65)
+print(f"Converged in {iterations} sweeps (theta={THETA}, gamma={GAMMA})")
+print("\nOptimal Value Grid V(s):")
+for r in range(ROWS):
+    print(" ".join(f"{V[(r,c)]:7.3f}" if (r,c) != WALL else "   WALL " for c in range(COLS)))
+print("\nOptimal Policy Grid:")
+arrows = {"UP": " ^ ", "DOWN": " v ", "LEFT": " < ", "RIGHT": " > ", "WALL": "###", "TERM": " * "}
+for r in range(ROWS):
+    print(" ".join(f"{arrows[policy[(r,c)]]:>7}" for c in range(COLS)))
